@@ -4525,10 +4525,13 @@ async function zrBuscarLEDsCliente_(cliente) {
     const res = await fetch(SCRIPT_URL + '?action=rfGetLEDsContratadosPorCliente&cliente=' + encodeURIComponent(cliente) + '&_t=' + Date.now(), { cache: 'no-store' });
     const json = await res.json();
     if (miReq !== _zrLEDsClienteReq) return; // ya se escribió otro cliente
-    zrPintarLEDsCliente_(cliente, (json && json.rows) || []);
+    if (!json || json.ok === false) throw new Error((json && json.error) || 'sin respuesta');
+    zrPintarLEDsCliente_(cliente, json.rows || []);
   } catch (e) {
     if (miReq !== _zrLEDsClienteReq) return;
-    if (box) box.innerHTML = '';
+    const msg = String(e && e.message || '');
+    if (box) box.innerHTML = '<div class="empty-sub" style="padding:8px 0;color:var(--red)">⚠️ No se pudieron traer las pantallas LED del cliente' +
+      (/no reconocida/i.test(msg) ? ': falta subir el Code.gs nuevo de Report (Nueva versión).' : ' (' + msg.replace(/</g, '&lt;') + ').') + '</div>';
   }
 }
 function zrFechaCortaLED_(iso) { return iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) : ''; }
@@ -4536,7 +4539,8 @@ function zrPintarLEDsCliente_(cliente, rows) {
   _zrLEDsCliente = rows || [];
   const box = document.getElementById('led-contratados-box');
   if (!box) return;
-  if (!cliente || !_zrLEDsCliente.length) { box.innerHTML = ''; return; }
+  if (!cliente) { box.innerHTML = ''; return; }
+  if (!_zrLEDsCliente.length) { box.innerHTML = '<div class="empty-sub" style="padding:8px 0">📺 ' + String(cliente).replace(/</g, '&lt;') + ' no tiene pantallas LED contratadas al aire ni próximas.</div>'; return; }
   const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
   box.innerHTML = `
     <div style="border:1.5px solid var(--blue);border-radius:12px;padding:12px 14px;margin-bottom:14px;background:rgba(59,130,246,.06)">
