@@ -4425,10 +4425,21 @@ let elementosContratadosCache = [];
 
 async function loadClientesAutocomplete() {
   try {
-    const res = await fetchConReintento(SCRIPT_URL + '?action=rfGetClientesContratados');
-    clientesCache = await res.json();
+    // (2026-11-30) Clientes de la Bitácora + los que tienen LED vigente en Nexus; cada ejecutiva ve solo los suyos
+    let lista = null;
+    try {
+      const r2 = await fetchConReintento(SCRIPT_URL + '?action=rfGetClientesParaAsignar');
+      const j2 = await r2.json();
+      if (j2 && j2.ok && Array.isArray(j2.clientes)) lista = j2.clientes;
+    } catch (e2) {}
+    if (!lista) { // servidor anterior: lista de antes
+      const res = await fetchConReintento(SCRIPT_URL + '?action=rfGetClientesContratados');
+      lista = await res.json();
+    }
+    clientesCache = Array.isArray(lista) ? lista : [];
     const dl = document.getElementById('clientes-datalist');
-    dl.innerHTML = clientesCache.map(c => `<option value="${c}"></option>`).join('');
+    const escA = v => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    dl.innerHTML = clientesCache.map(c => `<option value="${escA(c)}"></option>`).join('');
   } catch(e) { /* silencioso, no es crítico */ }
 }
 
@@ -4534,7 +4545,7 @@ async function zrBuscarLEDsCliente_(cliente) {
       (/no reconocida/i.test(msg) ? ': falta subir el Code.gs nuevo de Report (Nueva versión).' : ' (' + msg.replace(/</g, '&lt;') + ').') + '</div>';
   }
 }
-function zrFechaCortaLED_(iso) { return iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) : ''; }
+function zrFechaCortaLED_(iso) { return iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(2, 4) : ''; } // (2026-11-30) con año: hay contratos anuales
 function zrPintarLEDsCliente_(cliente, rows) {
   _zrLEDsCliente = rows || [];
   const box = document.getElementById('led-contratados-box');
