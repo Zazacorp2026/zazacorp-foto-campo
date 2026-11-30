@@ -785,6 +785,7 @@
 
       <div class="tipo-title" id="tipo-title-led" onclick="toggleTipoSection('led')"><span class="tipo-title-left"><span>⚡</span><span>ASIGNACIÓN DE ELEMENTOS LED</span></span><svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
       <div class="tipo-body" id="tipo-body-led">
+      <div id="led-contratados-box"></div>
       <div id="elementos-form-list-led"></div>
       <button class="add-elem-btn" onclick="addElementoForm(null,true)">+ Agregar elemento LED</button>
       </div>
@@ -4466,7 +4467,8 @@ async function buscarElementosCliente() {
   const cliente = document.getElementById('form-cliente').value.trim();
   const list = document.getElementById('contratados-list');
   const title = document.getElementById('contratados-title');
-  if (!cliente) { title.style.display = 'none'; list.innerHTML = ''; return; }
+  if (!cliente) { title.style.display = 'none'; list.innerHTML = ''; zrPintarLEDsCliente_('', []); return; }
+  zrBuscarLEDsCliente_(cliente);
 
   // Si había una búsqueda anterior todavía en curso (el usuario siguió
   // escribiendo), la cancelamos: evita que se acumulen varias peticiones
@@ -4509,6 +4511,63 @@ async function buscarElementosCliente() {
     if (e.name === 'AbortError') return; // cancelada por una búsqueda más nueva, no es un error real
     list.innerHTML = '<div class="empty-sub" style="padding:10px 0;color:var(--red)">Error al buscar elementos. Intenta de nuevo.</div>';
   }
+}
+
+// (2026-11-30) Pantallas LED contratadas por el cliente (Contratos_LED de Nexus): al aire o próximas.
+// Se muestran arriba de la sección LED, ya marcadas; "Agregar" crea el bloque LED con el cliente puesto.
+let _zrLEDsCliente = [];
+let _zrLEDsClienteReq = 0;
+async function zrBuscarLEDsCliente_(cliente) {
+  const miReq = ++_zrLEDsClienteReq;
+  const box = document.getElementById('led-contratados-box');
+  if (box) box.innerHTML = '<div class="empty-sub" style="padding:8px 0">Buscando pantallas LED de este cliente…</div>';
+  try {
+    const res = await fetch(SCRIPT_URL + '?action=rfGetLEDsContratadosPorCliente&cliente=' + encodeURIComponent(cliente) + '&_t=' + Date.now(), { cache: 'no-store' });
+    const json = await res.json();
+    if (miReq !== _zrLEDsClienteReq) return; // ya se escribió otro cliente
+    zrPintarLEDsCliente_(cliente, (json && json.rows) || []);
+  } catch (e) {
+    if (miReq !== _zrLEDsClienteReq) return;
+    if (box) box.innerHTML = '';
+  }
+}
+function zrFechaCortaLED_(iso) { return iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) : ''; }
+function zrPintarLEDsCliente_(cliente, rows) {
+  _zrLEDsCliente = rows || [];
+  const box = document.getElementById('led-contratados-box');
+  if (!box) return;
+  if (!cliente || !_zrLEDsCliente.length) { box.innerHTML = ''; return; }
+  const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  box.innerHTML = `
+    <div style="border:1.5px solid var(--blue);border-radius:12px;padding:12px 14px;margin-bottom:14px;background:rgba(59,130,246,.06)">
+      <div style="font-weight:800;color:var(--blue);font-size:13px;margin-bottom:6px">📺 Contrataciones LED de ${esc(cliente)} · ${_zrLEDsCliente.length}</div>
+      ${_zrLEDsCliente.map((l, i) => `
+        <label style="display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--border);cursor:pointer">
+          <input type="checkbox" class="zr-led-cli-check" data-i="${i}" checked style="width:20px;height:20px;flex-shrink:0;accent-color:var(--blue)"/>
+          ${l.foto ? `<img src="${esc(l.foto)}" style="width:56px;height:56px;border-radius:8px;object-fit:cover;flex-shrink:0;background:var(--dark3)"/>` : `<div style="width:56px;height:56px;border-radius:8px;background:var(--dark3);flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:22px;color:var(--muted)">📺</div>`}
+          <div style="min-width:0">
+            <div style="font-weight:700;color:#fff;font-size:14px">${esc(l.tipo)} · <span style="color:var(--orange)">${esc(l.codigo)}</span></div>
+            <div style="font-size:12px;color:var(--muted)">${esc(l.direccion || '—')}${l.ciudad ? ' · ' + esc(l.ciudad) : ''}</div>
+            <div style="font-size:11.5px;font-weight:700;color:${l.alAire ? 'var(--green)' : '#a5b4fc'}">${l.alAire ? 'Al aire del ' + zrFechaCortaLED_(l.inicio) + ' al ' + zrFechaCortaLED_(l.fin) : '🕒 Próximo · desde ' + zrFechaCortaLED_(l.inicio)}</div>
+          </div>
+        </label>`).join('')}
+      <button type="button" onclick="zrAgregarLEDsCliente_()" style="width:100%;margin-top:8px;padding:11px;border:none;border-radius:8px;background:var(--blue);color:#fff;font-weight:800;font-size:13px;cursor:pointer">+ Agregar las marcadas a la asignación</button>
+      <div class="empty-sub" style="font-size:11px;margin-top:6px">Se agregan como LED (1 video vertical) con el cliente ya puesto. Solo falta la fecha límite.</div>
+    </div>`;
+}
+async function zrAgregarLEDsCliente_() {
+  const marcadas = Array.from(document.querySelectorAll('.zr-led-cli-check:checked')).map(c => _zrLEDsCliente[Number(c.dataset.i)]).filter(Boolean);
+  if (!marcadas.length) { showToast('Marca al menos una pantalla LED', 'warn'); return; }
+  const inv = await cargarInventarioLEDs();
+  const codigosInv = new Set((inv || []).map(l => l.codigo));
+  const ok = marcadas.filter(l => codigosInv.has(l.codigo)).map(l => l.codigo);
+  const faltan = marcadas.filter(l => !codigosInv.has(l.codigo)).map(l => l.codigo);
+  if (!ok.length) { showToast('Esas pantallas no están en el inventario LED de la Bitácora: agrégalas a mano', 'warn'); return; }
+  const cliente = (document.getElementById('form-cliente').value || '').trim();
+  addElementoForm({ tipoElemento: LED_TODOS_VALUE, cliente, codigosLED: ok, fechaLimiteElemento: (document.getElementById('form-fecha-limite').value || '') }, true);
+  const box = document.getElementById('led-contratados-box');
+  if (box) box.innerHTML = '';
+  showToast('✅ ' + ok.length + ' pantalla' + (ok.length === 1 ? '' : 's') + ' LED agregada' + (ok.length === 1 ? '' : 's') + (faltan.length ? ' · no están en inventario: ' + faltan.join(', ') : '') + '. Falta la fecha límite.', faltan.length ? 'warn' : 'success');
 }
 
 function setTurnoContratado(idx, turno) {
@@ -4772,7 +4831,7 @@ function addElementoForm(precarga, modoLed) {
   document.getElementById(esLED ? 'elementos-form-list-led' : 'elementos-form-list-fijos').appendChild(div);
   if (esLED) {
     agregarTiposLEDFaltantes(idx, precarga.tipoElemento || '');
-    cargarInventarioLEDs().then(() => poblarSelectLED(idx, precarga.codigoRef));
+    cargarInventarioLEDs().then(() => poblarSelectLED(idx, precarga.codigosLED || precarga.codigoRef));
   }
 }
 
@@ -4861,9 +4920,12 @@ function poblarSelectLED(idx, codigoPrecarga) {
   if (!cont) return;
   const tipoSel = document.getElementById('elem-tipo-' + idx)?.value || '';
   const norm = s => String(s || '').trim().toUpperCase();
-  const leds = (tipoSel === LED_TODOS_VALUE)
+  let leds = (tipoSel === LED_TODOS_VALUE)
     ? (_ledsInventarioCache || [])
     : (_ledsInventarioCache || []).filter(l => norm(l.tipo) === norm(tipoSel));
+  // (2026-11-30) Puede venir una lista de códigos (pantallas contratadas por el cliente): esas van marcadas y primero
+  const marcar = Array.isArray(codigoPrecarga) ? new Set(codigoPrecarga) : new Set(codigoPrecarga ? [codigoPrecarga] : []);
+  if (Array.isArray(codigoPrecarga)) leds = leds.slice().sort((a, b) => (marcar.has(b.codigo) ? 1 : 0) - (marcar.has(a.codigo) ? 1 : 0));
   if (!leds.length) {
     cont.innerHTML = `<div class="empty-sub" style="padding:10px 0">No se encontraron LEDs de tipo "${tipoSel}" en el inventario.</div>`;
     return;
@@ -4871,7 +4933,7 @@ function poblarSelectLED(idx, codigoPrecarga) {
   cont.innerHTML = leds.map((l, i) => `
     <label class="elem-row" style="display:block;cursor:pointer">
       <div style="display:flex;align-items:flex-start;gap:10px">
-        <input type="checkbox" class="led-check-${idx}" data-codigo="${l.codigo}" ${l.codigo===codigoPrecarga?'checked':''} style="width:20px;height:20px;margin-top:2px;flex-shrink:0;accent-color:var(--blue)"/>
+        <input type="checkbox" class="led-check-${idx}" data-codigo="${l.codigo}" ${marcar.has(l.codigo)?'checked':''} style="width:20px;height:20px;margin-top:2px;flex-shrink:0;accent-color:var(--blue)"/>
         ${l.foto ? `<img src="${l.foto}" style="width:96px;height:96px;border-radius:10px;object-fit:cover;flex-shrink:0;background:var(--dark3)"/>` : `<div style="width:96px;height:96px;border-radius:10px;background:var(--dark3);flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:28px;color:var(--muted)">📷</div>`}
         <div>
           <div style="font-weight:700;color:#fff;font-size:14px">${l.tipo} · <span style="color:var(--orange)">${l.codigo}</span></div>
