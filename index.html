@@ -525,6 +525,10 @@
     /* Panel de detalle: hoja completa en el celular, panel ancho en la computadora */
     body.zr-modal-abierto { overflow: hidden; }
     #zr-det { display: none; position: fixed; inset: 0; z-index: 180; background: rgba(0,0,0,.6); }
+    .zd-subir-adm { display:block; width:100%; margin-top:10px; padding:10px; border-radius:8px; border:1px solid #6366f1; background:rgba(99,102,241,.14); color:#a5b4fc; font-weight:800; font-size:13px; cursor:pointer; }
+    .zd-subir-adm:hover { background:rgba(99,102,241,.25); }
+    .zd-subir-adm.re { border-color:rgba(148,163,184,.4); background:transparent; color:#94a3b8; font-weight:700; font-size:12px; padding:7px; }
+    .zd-subir-adm-n { font-size:10.5px; color:var(--muted); text-align:center; margin-top:4px; }
     #zr-det.open { display: flex; align-items: stretch; justify-content: center; }
     .zd-panel { background: var(--dark2, #111316); width: 100%; height: 100%; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 24px); }
     body.zr-desk #zr-det.open { align-items: center; padding: 28px; }
@@ -2227,7 +2231,10 @@ function openCapture(el) {
   updateSubmitBtn();
   document.getElementById('capture-modal').classList.add('open');
 }
-function closeCaptureModal() { document.getElementById('capture-modal').classList.remove('open'); }
+function closeCaptureModal() {
+  document.getElementById('capture-modal').classList.remove('open');
+  if (_zrAdminSubiendo) { const aid = _zrAdminSubiendo; _zrAdminSubiendo = null; currentAsig = _zrAdminPrevAsig; _zrAdminPrevAsig = null; if (_zrDetId === aid) zrPintarDetalle_(); }
+}
 function toggleVideo2(show) {
   document.getElementById('capture-slot-video2').style.display = show ? 'block' : 'none';
   document.getElementById('btn-add-video2').style.display = show ? 'none' : (captureTarget && esTipoLED(captureTarget.tipoElemento) ? 'block' : 'none');
@@ -2748,13 +2755,14 @@ document.addEventListener('visibilitychange', () => {
 });
 
 async function submitTomaCore_() {
+  const _zrAdminSubiendoFin_ = _zrAdminSubiendo;
   if (!captureData.frontal && !captureData.panoramica && !captureData.panoramicaB && !captureData.video) return;
   const btn = document.getElementById('submit-toma');
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Subiendo...';
   if (currentAsig) {
     const elem = (currentAsig.elementos||[]).find(e => e.id === captureTarget.elementoId);
     if (elem) elem.estado = 'SUBIENDO';
-    renderElementosFotografo();
+    rfRepintarTrasToma_(_zrAdminSubiendoFin_);
   }
 
   // OJO: antes estas 3 eran variables locales que se reiniciaban en
@@ -2811,7 +2819,7 @@ async function submitTomaCore_() {
     if (currentAsig) {
       const elem = (currentAsig.elementos||[]).find(e => e.id === captureTarget.elementoId);
       if (elem) elem.estado = 'PENDIENTE';
-      renderElementosFotografo();
+      rfRepintarTrasToma_(_zrAdminSubiendoFin_);
     }
     showToast('❌ No se pudo subir el video (' + e.message + '). Tu foto/video NO se perdió — toca "Reintentar subida" cuando tengas señal', 'error');
     return;
@@ -2851,7 +2859,7 @@ async function submitTomaCore_() {
     videoUrlPrecargado3: captureData.videoUrlSubido3 || '', videoPreviewBase64_3: captureData.videoPreview3 || '',
     videoUrlPrecargado4: captureData.videoUrlSubido4 || '', videoPreviewBase64_4: captureData.videoPreview4 || '',
     videoUrlPrecargado5: captureData.videoUrlSubido5 || '', videoPreviewBase64_5: captureData.videoPreview5 || '',
-    fotografo: currentUser ? currentUser.nombre : '',
+    fotografo: _zrAdminSubiendo ? 'JORGE (admin)' : (currentUser ? currentUser.nombre : ''),
     observaciones: document.getElementById('obs-input').value,
     codigoRef: captureTarget.codigoRef || '', turno: captureTarget.turno || 'AMBAS'
   };
@@ -2870,7 +2878,7 @@ async function submitTomaCore_() {
     if (currentAsig) {
       const elem = (currentAsig.elementos||[]).find(e => e.id === captureTarget.elementoId);
       if (elem) elem.estado = 'COMPLETADO';
-      renderElementosFotografo();
+      rfRepintarTrasToma_(_zrAdminSubiendoFin_);
     }
     _rfLimpiarCacheSubidas(captureTarget.elementoId); // ya quedó guardada de verdad, no hace falta recordar más
     showSubidasPendientesBanner();
@@ -2879,7 +2887,7 @@ async function submitTomaCore_() {
     // Refrescar la lista de asignaciones EN SEGUNDO PLANO (sin cambiar
     // de pantalla) para que el % de progreso esté al día la próxima
     // vez que el fotógrafo vuelva a la lista.
-    refrescarAsignacionesSilencioso();
+    if (_zrAdminSubiendoFin_) zrAdminTrasSubir_(_zrAdminSubiendoFin_); else refrescarAsignacionesSilencioso();
   } catch(e) {
     clearTimeout(timeoutId);
     // Antes de asumir que falló y volver a mandar las fotos/video (lo que
@@ -2897,13 +2905,13 @@ async function submitTomaCore_() {
       if (currentAsig) {
         const elem = (currentAsig.elementos||[]).find(e => e.id === captureTarget.elementoId);
         if (elem) elem.estado = 'COMPLETADO';
-        renderElementosFotografo();
+        rfRepintarTrasToma_(_zrAdminSubiendoFin_);
       }
       _rfLimpiarCacheSubidas(captureTarget.elementoId);
       showSubidasPendientesBanner();
       closeCaptureModal();
       showToast('✓ Toma subida a Drive', 'ok');
-      refrescarAsignacionesSilencioso();
+      if (_zrAdminSubiendoFin_) zrAdminTrasSubir_(_zrAdminSubiendoFin_); else refrescarAsignacionesSilencioso();
       btn.disabled = false; btn.textContent = 'Subir toma ↑';
       return;
     }
@@ -2918,7 +2926,7 @@ async function submitTomaCore_() {
     if (currentAsig) {
       const elem = (currentAsig.elementos||[]).find(e => e.id === captureTarget.elementoId);
       if (elem) elem.estado = 'COMPLETADO';
-      renderElementosFotografo();
+      rfRepintarTrasToma_(_zrAdminSubiendoFin_);
     }
     closeCaptureModal();
     console.warn('rfGuardarToma falló, se guarda en cola offline:', e && e.message);
@@ -6063,6 +6071,29 @@ function zrAbrirDetalle_(id) {
       .catch(() => { _zrTomasCache[String(a.id)] = { _error: true }; if (_zrDetId === String(a.id)) zrPintarDetalle_(); });
   }
 }
+// (2026-12-02) Solo JORGE: subir/reemplazar material desde el detalle de ejecutiva, con la misma ventana del fotógrafo
+let _zrAdminSubiendo = null, _zrAdminPrevAsig = null;
+function zrSoyJorge_() { return !!(currentUser && String(currentUser.nombre || '').toUpperCase() === 'JORGE' && currentUser.rol !== 'fotografo'); }
+function zrAdminSubirMaterial_(aid, elId) {
+  if (!zrSoyJorge_()) return;
+  const a = (misAsignacionesCache || []).find(x => String(x.id) === String(aid));
+  const el = a && (a.elementos || []).find(e => String(e.id) === String(elId));
+  if (!el) { showToast('No se encontró ese elemento', 'warn'); return; }
+  _zrAdminPrevAsig = currentAsig;
+  _zrAdminSubiendo = String(aid);
+  currentAsig = a;
+  openCapture(el);
+}
+// Después de guardar (o al cerrar la ventana): repinta la vista que corresponda
+function rfRepintarTrasToma_(adminAid) {
+  if (adminAid) { if (_zrDetId) zrPintarDetalle_(); }
+  else if (currentAsig) renderElementosFotografo();
+}
+async function zrAdminTrasSubir_(aid) {
+  delete _zrTomasCache[aid];
+  try { await showEjecutivaLista(); } catch (e) { /* si falla, igual se reabre con lo que hay */ }
+  if (_zrDetId === aid) zrAbrirDetalle_(aid);
+}
 function zrCerrarDetalle_() {
   const ov = document.getElementById('zr-det'); if (ov) ov.classList.remove('open');
   document.body.classList.remove('zr-modal-abierto');
@@ -6103,6 +6134,7 @@ function zrPintarDetalle_() {
         <div class="zd-el-u">${cfgEsc_(el.ubicacion || '—')}${el.ciudad ? ' · ' + cfgEsc_(el.ciudad) : ''}</div>
         ${el.cliente && el.cliente !== a.cliente ? `<div class="zd-el-u">👤 ${cfgEsc_(el.cliente)}</div>` : ''}
         <div class="zd-el-s ${done ? 'ok' : ''}">${done ? '✓ ' + cfgEsc_((t && t.fotografo) || el.fotografoAsignado || '') + (t && t.fechaTomada ? ' · ' + zrFechaHora_(t.fechaTomada) : '') : sube ? '⟳ Subiendo fotos…' : '<b>⏳ Pendiente</b> · asignado a ' + cfgEsc_(el.fotografoAsignado || '—')}</div>
+        ${zrSoyJorge_() && !sube ? `<button class="zd-subir-adm${done ? ' re' : ''}" onclick="event.stopPropagation();zrAdminSubirMaterial_('${cfgEsc_(String(a.id))}','${cfgEsc_(String(el.id))}')">📷 ${done ? 'Reemplazar material' : 'Subir material yo'}</button><div class="zd-subir-adm-n">Solo lo ves tú · queda como "JORGE (admin)"</div>` : ''}
       </div>
     </div>`;
   };
